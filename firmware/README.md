@@ -2,6 +2,8 @@
 
 Zielplattform ist ESP32-C6-WROOM-1-N4 mit ESP-IDF / ESP Zigbee SDK. Enthalten ist der Baustein [poa_soft_i2c](components/poa_soft_i2c/) mit Software-I²C und ADS1115-Auswertung. Eine vollständige Anwendung mit Build-Projekt, INA237-Treiber, Kalibrierspeicher und Zigbee-/BatteryFlex-Anbindung ist nicht enthalten.
 
+Die verbindliche Entwicklungsgrundlage ist die [Firmware- und Integrationsspezifikation](../docs/firmware_requirements.md) mit Messketten, MQTT-Vertrag, BatteryFlex-Anbindung und Abnahmetests.
+
 ## Pinbelegung der Hardware
 
 | Funktion | GPIO | WROOM-Pad |
