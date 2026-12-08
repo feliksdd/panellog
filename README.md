@@ -38,4 +38,4 @@ Der Spannungsentwurf umfasst ein einzelnes Modul bis 60 V DC; die Versorgung sta
 | Pinbelegung und Softwareumfang | [Firmware](firmware/README.md) |
 | Vorhandene Gehäuse- und Bauteilmodelle | [3D-Modelle](hardware/3dmodels/README.md) |
 
-Schaltplan und PCB in [hardware/kicad](hardware/kicad/) definieren die Hardware. Das Repository enthält einen POA-Treiberbaustein, aber noch keine vollständige PanelLog-Firmware mit Zigbee-/BatteryFlex-Anbindung.
+Schaltplan und PCB in [hardware/kicad](hardware/kicad/) definieren die Hardware. Die HW-Bring-up-Firmware v0.1.0 enthält den Messkern, lokale Zähler und Labor-Aktorik für UART-Inbetriebnahme. Zigbee-/BatteryFlex-Anbindung folgt in Phase 5/6.

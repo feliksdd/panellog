@@ -37,6 +37,6 @@ P82B715 arbeitet ab 3 V mit reduzierter dynamischer Senkfähigkeit und hat bis 8
 
 D3 schützt die Datenleitungen gegen ESD-Ereignisse im Rahmen seiner Beschaltung. R36 ist eine 0-Ω-Brücke und keine Strombegrenzung: Ein Versorgungskurzschluss im Kabel kann die gemeinsame 3,3-V-Schiene und PanelLog herunterziehen. Die Schnittstelle besitzt keine separate Kabel-Kurzschlussabsicherung.
 
-Der vorhandene [POA-Softwarebaustein](../firmware/components/poa_soft_i2c/) adressiert ADS1115 an 0x48. Seine Pin-Konfiguration muss vor Einsatz zur WROOM-Hardware passen; siehe [Firmware](../firmware/README.md).
+Der vorhandene [POA-Softwarebaustein](../firmware/components/poa_soft_i2c/) adressiert ADS1115 an 0x48. Seine Pin-Konfiguration verwendet GPIO22/23 gemäß WROOM-Hardware; siehe [Firmware](../firmware/README.md).
 
 Datenblätter: [TI P82B715](https://www.ti.com/lit/ds/symlink/p82b715.pdf), [TI TPD2E2U06](https://www.ti.com/lit/ds/symlink/tpd2e2u06.pdf), [TI ADS1115](https://www.ti.com/lit/ds/symlink/ads1115.pdf).

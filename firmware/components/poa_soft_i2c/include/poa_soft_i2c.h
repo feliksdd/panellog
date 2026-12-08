@@ -7,12 +7,10 @@
 extern "C" {
 #endif
 
-/* Dedicated software I2C; external pull-ups required.
- * Defaults below use GPIO21/22. The WROOM-1 PCB uses GPIO22 (pad 20)
- * for SDA and GPIO23 (pad 21) for SCL; adapt these definitions before use.
- * Not shared with INA237 GPIO6/7. See firmware/README.md. */
-#define POA_GPIO_SDA 21
-#define POA_GPIO_SCL 22
+/* Dedicated open-drain bus, PanelLog WROOM PCB GPIO22/23. */
+#include "board.h"
+#define POA_GPIO_SDA PL_GPIO_POA_SDA
+#define POA_GPIO_SCL PL_GPIO_POA_SCL
 #define POA_ADS1115_ADDR 0x48
 
 typedef struct {
@@ -25,6 +23,8 @@ typedef struct {
 } poa_calibration_t;
 
 typedef struct {
+    float raw_counts, ntc_ohm, shunt_mv, irradiance_raw;
+    int16_t ntc_raw, rail_raw;
     float irradiance_w_m2;  /* nominal/uncompensated until reference calibration */
     float reference_cell_temp_c;
     float current_ma;

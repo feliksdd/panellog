@@ -35,7 +35,7 @@ Das Element an einer repräsentativen Zellfläche auf dem Rückseitenglas anbrin
 
 1. Polarität, Lötanschlüsse, Zugentlastung und Standardbestückung kontrollieren. Modul und MPPT zunächst getrennt halten.
 2. Mit strombegrenzter Gleichspannungsquelle im vorgesehenen Eingangsbereich die 3,3-V-Versorgung und den passiven Q1-ON-Zustand erfassen. Temperatur und Funklast beim Versorgungsbudget berücksichtigen.
-3. Eine an die [WROOM-Pinbelegung](../firmware/README.md) angepasste Firmware bereitstellen. Ein fertiges flashbares PanelLog-Image ist im Repository nicht enthalten.
+3. Die [HW-Bring-up-Firmware](../firmware/README.md) bauen und flashen; die [Labor-Inbetriebnahme](../firmware/BRINGUP.md) durchführen.
 4. Stromnullpunkt bei nachweislich stromlosem MPPT-Zweig aufnehmen; Verstärkung mit unabhängiger Referenz bei etwa 8–12 A kalibrieren. Modulspannung an zwei Punkten mit Referenzmessgerät abgleichen.
 5. Pt1000 samt Leitung an bekannten Temperaturen abgleichen. Versorgungs- und NTC-Kanal auf plausible Werte, Leitungsbruch und Kurzschluss prüfen.
 6. Mit dem realen MPPT langsame Schaltvorgänge, Drainrückmeldung, Transienten und erwärmten Betrieb beurteilen. Funk und optional POA mit den endgültigen Kabeln betreiben.

@@ -4,6 +4,8 @@
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 /* Bus targets 25 kHz (20 us half period). GPIO set/read and task pre-emption
  * can only make this slower. No push-pull high drive. */
@@ -14,7 +16,7 @@
 #define POA_SCL ((gpio_num_t)POA_GPIO_SCL)
 #define ADS_REG_CONVERSION 0x00
 #define ADS_REG_CONFIG 0x01
-#define ADS_OS_SINGLE (0x8000u | 0x0100u | 0x0040u | 0x0003u) /* one shot, 32 SPS, comparator disabled */
+#define ADS_OS_SINGLE (0x8000u | 0x0100u | 0x00C0u | 0x0003u) /* one shot, 475 SPS, comparator disabled */
 #define ADS_MUX_DIFF_01 0x0000u
 #define ADS_MUX_AIN2   0x6000u
 #define ADS_MUX_AIN3   0x7000u
@@ -133,7 +135,7 @@ static esp_err_t read_ads_channel(uint16_t mux, uint16_t pga, int16_t *raw) {
     int64_t deadline=esp_timer_get_time()+POA_ADC_TIMEOUT_US;
     uint16_t status=0;
     do {
-        esp_rom_delay_us(2000);
+        vTaskDelay(pdMS_TO_TICKS(3));
         e=read_reg16(ADS_REG_CONFIG,&status);
         if (e!=ESP_OK) return e;
         if (status & 0x8000u) {
@@ -163,7 +165,7 @@ esp_err_t poa_i2c_init(void) {
 poa_calibration_t poa_default_calibration(void) {
     return (poa_calibration_t){
        .shunt_ohm=1.0f, .current_zero_uv=0.0f, .isc_ref_ma_25=58.6f,
-       .alpha_isc_per_k=0.0f, .ntc_beta_k=3380.0f,
+       .alpha_isc_per_k=0.000452f, .ntc_beta_k=3380.0f,
        .ntc_ref_ohm=47000.0f
     };
 }
@@ -178,6 +180,7 @@ esp_err_t poa_read_sample(const poa_calibration_t *cal,
     for (int i=0;i<8;i++) {
         esp_err_t e=read_ads_channel(ADS_MUX_DIFF_01, ADS_PGA_0256,&raw);
         if (e!=ESP_OK) return e;
+        if (raw == INT16_MAX || raw == INT16_MIN) return ESP_ERR_INVALID_RESPONSE;
         sum += raw;
     }
     int16_t ntc_raw=0, rail_raw=0;
@@ -200,6 +203,9 @@ esp_err_t poa_read_sample(const poa_calibration_t *cal,
     if (correction<0.8f||correction>1.2f || t_c < -45.0f || t_c>110.0f)
         return ESP_ERR_INVALID_RESPONSE;
     *out=(poa_sample_t){
+        .raw_counts=(float)sum/8.0f, .ntc_raw=ntc_raw, .rail_raw=rail_raw,
+        .ntc_ohm=rntc, .shunt_mv=(float)sum/8.0f*0.0078125f,
+        .irradiance_raw=i_ma*1000.0f/cal->isc_ref_ma_25,
         .current_ma=i_ma,
         .reference_cell_temp_c=t_c,
         .supply_v=vrail,
