@@ -37,6 +37,9 @@ for(const add of definition.extend[0].configure)await add({addCustomCluster:(nam
 const cl=Zcl.Utils.getCluster(0xfc10,undefined,clusters);
 for(const [id,name] of ['snapshot','request','response'].entries())
  assert.equal(Zcl.Utils.getClusterAttribute(cl,id).name,name);
+assert.equal(Zcl.Utils.getClusterAttribute(cl,1).write,true, 'Herdsman 10.4.0 write permission for request');
+assert.notEqual(Zcl.Utils.getClusterAttribute(cl,0).write,true);
+assert.notEqual(Zcl.Utils.getClusterAttribute(cl,2).write,true);
 const convert=definition.fromZigbee[0].convert;
 for(const attr of ['snapshot','0','undefined']){
  const dev={ieeeAddr:'test-'+attr};
