@@ -1,4 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 set(COMPONENTS main)
+if(NOT DEFINED PL_FW_VERSION)
+    set(PL_FW_VERSION "0.2.0")
+endif()
+set(PROJECT_VER "${PL_FW_VERSION}")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(panellog)

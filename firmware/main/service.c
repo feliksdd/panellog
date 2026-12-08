@@ -20,7 +20,7 @@ static void send(cJSON *o){
 }
 static void answer(const char *cmd,esp_err_t e){cJSON *o=cJSON_CreateObject();cJSON_AddStringToObject(o,"command",cmd);cJSON_AddStringToObject(o,"result",esp_err_to_name(e));send(o);}
 static bool fresh(int64_t now,int64_t ts,int64_t max){return ts>0&&now>=ts&&now-ts<=max;}
-static void status(bool raw){
+cJSON *pl_status_json(bool raw){
     pl_shared_t s;pl_copy(&s);int64_t now=esp_timer_get_time();
     cJSON *o=cJSON_CreateObject();
     bool ev=s.electrical.valid&&fresh(now,s.electrical.us,300000)&&s.analog.pgood;
@@ -29,7 +29,7 @@ static void status(bool raw){
     bool dv=s.analog.channels[ADC_DRAIN].valid&&fresh(now,s.analog.drain_us,300000);
     bool mv=gv&&tv&&isfinite(s.result.expected);
     number(o,"schema_version",1);number(o,"boot_id",s.boot_id);number(o,"window_seq",s.seq);number(o,"sample_end_ms",s.electrical.us/1000.0);
-    number(o,"uptime_s",now/1e6);number(o,"reset_reason",esp_reset_reason());cJSON_AddStringToObject(o,"firmware_version","0.1.0-bringup");
+    number(o,"uptime_s",now/1e6);number(o,"reset_reason",esp_reset_reason());cJSON_AddStringToObject(o,"firmware_version",PL_VERSION);
     number(o,"calibration_revision",s.cal.revision);number(o,"model_revision",s.model.revision);number(o,"counter_epoch",s.counter_epoch);
     number(o,"voltage",ev?s.electrical.voltage:NAN);number(o,"current",ev?s.electrical.amps:NAN);number(o,"power",ev?s.electrical.watts:NAN);
     number(o,"shunt_voltage",ev?s.electrical.shunt_mv:NAN);number(o,"ina_temperature",ev?s.electrical.ina_temp:NAN);
@@ -80,7 +80,7 @@ static void status(bool raw){
         cJSON_AddStringToObject(r,"ina_error",esp_err_to_name(s.ina_error));cJSON_AddStringToObject(r,"poa_error",esp_err_to_name(s.poa_error));
         number(r,"free_heap",esp_get_free_heap_size());number(r,"min_free_heap",esp_get_minimum_free_heap_size());
     }
-    send(o);
+    return o;
 }
 static cJSON *config_json(const pl_shared_t *s,bool model){
     cJSON *o=cJSON_CreateObject();
@@ -114,7 +114,7 @@ static bool same_keys(cJSON *in,cJSON *expected){
 }
 static double getn(cJSON *o,const char *k){return cJSON_GetObjectItemCaseSensitive(o,k)->valuedouble;}
 static bool getb(cJSON *o,const char *k){return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,k));}
-static esp_err_t config_set(const char *json,bool model){
+static esp_err_t config_set_unlocked(const char *json,bool model){
     pl_shared_t s;pl_copy(&s);
     cJSON *o=cJSON_ParseWithOpts(json,NULL,true),*expected=config_json(&s,model);
     if(!same_keys(o,expected)){cJSON_Delete(o);cJSON_Delete(expected);return ESP_ERR_INVALID_ARG;}
@@ -149,25 +149,27 @@ static esp_err_t config_set(const char *json,bool model){
     }
     cJSON_Delete(o);return e;
 }
-static void command(char *line){
-    if(!strcmp(line,"status")){status(false);return;}
-    if(!strcmp(line,"raw")){status(true);return;}
-    if(!strcmp(line,"get_cal")||!strcmp(line,"get_model")){pl_shared_t s;pl_copy(&s);send(config_json(&s,!strcmp(line,"get_model")));return;}
-    if(!strncmp(line,"set_cal ",8)){answer("set_cal",config_set(line+8,false));return;}
-    if(!strncmp(line,"set_model ",10)){answer("set_model",config_set(line+10,true));return;}
-    if(!strcmp(line,"help")){printf("status | raw | get_cal | get_model | set_cal {full JSON} | set_model {full JSON} | arm | on | off SECONDS | disarm | ack_fault\n");return;}
+static SemaphoreHandle_t config_lock;
+void pl_service_init(void){config_lock=xSemaphoreCreateMutex();configASSERT(config_lock);}
+esp_err_t pl_config_set(const char *json,bool model){
+    xSemaphoreTake(config_lock,portMAX_DELAY);
+    esp_err_t e=config_set_unlocked(json,model);
+    xSemaphoreGive(config_lock);return e;
+}
+cJSON *pl_config_json(bool model){pl_shared_t s;pl_copy(&s);return config_json(&s,model);}
+esp_err_t pl_act_command(const char *line,bool local){
     int64_t now=esp_timer_get_time();esp_err_t e=ESP_OK;
     xSemaphoreTake(pl_lock,portMAX_DELAY);
     if(!strcmp(line,"arm")){
-        /* Explicit temporary physical-service enable; reset never restores it. */
-        pl.armed=true;pl.armed_until_us=now+600000000;
+        if(!local||pl_ota_active()) e=ESP_ERR_INVALID_STATE;
+        else {pl.armed=true;pl.armed_until_us=now+600000000;}
     }else if(!strcmp(line,"on")||!strcmp(line,"disarm")){
         if(!strcmp(line,"disarm"))pl.armed=false;
         pl_actuator_command(&pl.act,false,pl.act.command_id+1,now,0);pl_counter_break(&pl.counters[C_CURTAILED]);
     }else if(!strncmp(line,"off ",4)){
         char *end;long lease=strtol(line+4,&end,10);
         if(*end||lease<30||lease>600)e=ESP_ERR_INVALID_ARG;
-        else if(!pl.armed||!pl.analog.pgood||pl.storage_fault||!pl.electrical.valid||
+        else if(pl_ota_active()||!pl.armed||now>=pl.armed_until_us||pl.fault_latched||!pl.analog.pgood||pl.storage_fault||!pl.electrical.valid||
             !fresh(now,pl.electrical.us,300000)||pl.electrical.voltage<18||
             !pl.analog.channels[ADC_DRAIN].valid)e=ESP_ERR_INVALID_STATE;
         else if(!pl.act.off&&now-pl.act.changed_us<30000000)e=ESP_ERR_INVALID_STATE;
@@ -177,13 +179,27 @@ static void command(char *line){
         }
     }else if(!strcmp(line,"ack_fault")){if(pl.act.feedback==PL_MISMATCH)e=ESP_ERR_INVALID_STATE;else pl.fault_latched=false;}
     else e=ESP_ERR_INVALID_ARG;
-    xSemaphoreGive(pl_lock);answer(line,e);
+    xSemaphoreGive(pl_lock);return e;
+}
+static void command(char *line){
+    if(!strcmp(line,"status")){send(pl_status_json(false));return;}
+    if(!strcmp(line,"raw")){send(pl_status_json(true));return;}
+    if(!strcmp(line,"get_cal")||!strcmp(line,"get_model")){pl_shared_t s;pl_copy(&s);send(config_json(&s,!strcmp(line,"get_model")));return;}
+    if(!strncmp(line,"set_cal ",8)){answer("set_cal",pl_config_set(line+8,false));return;}
+    if(!strncmp(line,"set_model ",10)){answer("set_model",pl_config_set(line+10,true));return;}
+    if(!strcmp(line,"help")){printf("status | raw | get_cal | get_model | set_cal {full JSON} | set_model {full JSON} | arm | on | off SECONDS | disarm | ack_fault | zigbee_status | zigbee_pair | zigbee_rejoin | zigbee_reset\n");return;}
+    if(!strncmp(line,"zigbee_",7)){
+        if(!strcmp(line,"zigbee_status"))send(pl_zigbee_status());
+        else answer(line,pl_zigbee_command(line));
+        return;
+    }
+    answer(line,pl_act_command(line,true));
 }
 void pl_uart_task(void *arg){
     (void)arg;const uart_config_t cfg={.baud_rate=115200,.data_bits=UART_DATA_8_BITS,.parity=UART_PARITY_DISABLE,.stop_bits=UART_STOP_BITS_1,.flow_ctrl=UART_HW_FLOWCTRL_DISABLE,.source_clk=UART_SCLK_DEFAULT};
     esp_err_t e=uart_param_config(UART_NUM_0,&cfg);
     if(e==ESP_OK)e=uart_set_pin(UART_NUM_0,PL_GPIO_UART_TX,PL_GPIO_UART_RX,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE);
-    if(e==ESP_OK)e=uart_driver_install(UART_NUM_0,2048,0,0,NULL,0);
+    if(e==ESP_OK)e=uart_driver_install(UART_NUM_0,4096,0,0,NULL,0);
     if(e!=ESP_OK){ESP_LOGE(TAG,"UART %s",esp_err_to_name(e));vTaskDelete(NULL);return;}
     char line[2048];unsigned n=0;bool overflow=false;
     printf("PanelLog UART ready. Type help.\n");fflush(stdout);

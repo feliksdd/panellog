@@ -12,9 +12,9 @@ import sys
 import time
 from pathlib import Path
 
-def request(port, command, timeout=4.0):
+def request(port, command, timeout=4.0, debug=False):
     port.reset_input_buffer()
-    port.write((command + "\n").encode("ascii"))
+    port.write((command + "\r\n").encode("ascii"))
     port.flush()
     until = time.monotonic() + timeout
     while time.monotonic() < until:
@@ -22,6 +22,7 @@ def request(port, command, timeout=4.0):
         try:
             doc = json.loads(line)
         except ValueError:
+            if debug and line: print(line,file=sys.stderr)
             continue
         if isinstance(doc, dict):
             return doc
@@ -30,9 +31,11 @@ def request(port, command, timeout=4.0):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("port")
-    p.add_argument("command", choices=("status","raw","get_cal","get_model","set_cal","set_model","arm","on","off","disarm","ack_fault"))
+    p.add_argument("command", choices=("status","raw","get_cal","get_model","set_cal","set_model","arm","on","off","disarm","ack_fault","zigbee_status","zigbee_pair","zigbee_rejoin","zigbee_reset"))
     p.add_argument("argument", nargs="?")
     p.add_argument("--repeat", type=float, default=0, help="seconds between read requests")
+    p.add_argument("--startup-delay", type=float, default=2.0)
+    p.add_argument("--debug", action="store_true")
     args = p.parse_args()
     if args.repeat < 0 or (args.repeat and args.command not in ("status","raw")):
         p.error("--repeat is for status/raw only")
@@ -55,8 +58,9 @@ def main():
         port.rts = False
         port.port = args.port
         port.open()
+        time.sleep(max(0,args.startup_delay))
         while True:
-            doc = request(port, cmd)
+            doc = request(port, cmd, debug=args.debug)
             print(json.dumps(doc, ensure_ascii=False, allow_nan=False), flush=True)
             if doc.get("result", "ESP_OK") != "ESP_OK":
                 return 1

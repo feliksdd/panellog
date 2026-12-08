@@ -1,6 +1,6 @@
-# PanelLog Firmware – HW-Bring-up v0.1.0
+# PanelLog Firmware – HW-Bring-up v0.2.0
 
-ESP32-C6-WROOM-1-N4, ESP-IDF **v5.4.4**. Umsetzung der Phasen 1–4 gemäß Abschnitt 11 der [Firmware- und Integrationsspezifikation](../docs/firmware_requirements.md): Board-Bring-up, Messketten, lokale Zähler/Modell und vorbereitete Abschaltaktorik. Kein Zigbee, keine OTA-Funktion und kein BatteryFlex-Automatikbetrieb in dieser Version (Phase 5/6). Alle Messwerte und Konfiguration über UART. Keine Hardwarefreigabe; zunächst ausschließlich getrennt vom PV-System am strombegrenzten Laboraufbau.
+ESP32-C6-WROOM-1-N4, ESP-IDF **v5.4.4**. Umsetzung der Phasen 1–4 gemäß Abschnitt 11 der [Firmware- und Integrationsspezifikation](../docs/firmware_requirements.md): Board-Bring-up, Messketten, lokale Zähler/Modell und vorbereitete Abschaltaktorik. Phase 5 ergänzt Zigbee/Z2M und OTA im Laborstand ([Anleitung und Protokoll](ZIGBEE.md)). Phase 6 (BatteryFlex) und Hardwareabnahme offen. Alle Messwerte und Konfiguration weiterhin über UART. Keine Hardwarefreigabe; zunächst ausschließlich getrennt vom PV-System am strombegrenzten Laboraufbau.
 
 ## Flashen und Diagnose (Linux-Workstation)
 
@@ -79,4 +79,4 @@ bash tests/run.sh
 idf.py build
 ```
 
-Hosttests: IEC 60751, Teiler, NTC-Interpolation, PV-Modell-Golden-Vektoren, POA-Temperaturkorrektur, Integrationsgenauigkeit, Nulldurchgang, Gap, Lease, PGOOD, Rückmeldefehler, CRC. Sie simulieren keine reale Hardware. [Inbetriebnahme-Checkliste](BRINGUP.md) verwenden. Noch offen: exakte NTC-R/T-Kurven, Sensor-/Schalt-/Power-cut-Messungen, weitere Rohregister und detaillierte Fehlermasken, zeitgewichtete Funk-Snapshots; Zigbee/Z2M Phase 5, BatteryFlex Phase 6.
+Hosttests: IEC 60751, Teiler, NTC-Interpolation, PV-Modell-Golden-Vektoren, POA-Temperaturkorrektur, Integrationsgenauigkeit, Nulldurchgang, Gap, Lease, PGOOD, Rückmeldefehler, CRC. Sie simulieren keine reale Hardware. [Inbetriebnahme-Checkliste](BRINGUP.md) verwenden. Noch offen: exakte NTC-R/T-Kurven, Sensor-/Schalt-/Power-cut-Messungen, weitere Rohregister und detaillierte Fehlermasken, zeitgewichtete Funk-Snapshots; Zigbee/Z2M und OTA-Hardwareabnahme, BatteryFlex Phase 6.

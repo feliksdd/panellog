@@ -4,6 +4,7 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "esp_system.h"
+#include "esp_ota_ops.h"
 #include "esp_task_wdt.h"
 #include "driver/gpio.h"
 #include "freertos/task.h"
@@ -78,7 +79,7 @@ static void thermal(void *arg){
     }
 }
 static void poa(void *arg){
-    (void)arg;vTaskDelay(pdMS_TO_TICKS(100));bool init=false;unsigned delay=1000;
+    (void)arg;vTaskDelay(pdMS_TO_TICKS(100));bool init=false;unsigned delay=1000;esp_err_t previous=ESP_OK;bool was_enabled=true;
     for(;;){
         pl_cal_t c;lock();c=pl.cal;unlock();poa_sample_t s={0};
         esp_err_t e=ESP_ERR_NOT_FOUND;
@@ -97,11 +98,19 @@ static void poa(void *arg){
         lock();
         pl.poa_error=e;
         pl.poa_ok=e==ESP_OK&&c.revision==pl.cal.revision&&isfinite(s.irradiance_w_m2)&&s.irradiance_w_m2<=1600&&pl.analog.pgood;
-        if(pl.poa_ok){pl.poa=s;pl.poa_present=true;}
-        else if(c.poa_enabled){pl.poa_errors++;pl.poa_recoveries++;}else pl.poa_present=false;
+        pl.poa_present=c.poa_enabled&&e==ESP_OK;
+        if(pl.poa_ok){pl.poa=s;}
+        else if(c.poa_enabled){pl.poa_errors++;if(e!=ESP_OK)pl.poa_recoveries++;}else pl.poa_present=false;
         pl_integrate(&pl.counters[C_IRRADIATION],now,s.irradiance_w_m2,pl.poa_ok,3000000);
         unlock();
-        if(e!=ESP_OK){init=false;vTaskDelay(pdMS_TO_TICKS(delay));if(delay<60000)delay=delay*2>60000?60000:delay*2;}
+        if(c.poa_enabled!=was_enabled||e!=previous){
+            if(!c.poa_enabled) ESP_LOGI(TAG,"POA disabled");
+            else if(e==ESP_OK) ESP_LOGI(TAG,"POA connected");
+            else ESP_LOGW(TAG,"POA unavailable: %s; retry with backoff",esp_err_to_name(e));
+        }
+        previous=e;was_enabled=c.poa_enabled;
+        if(!c.poa_enabled){init=false;delay=1000;vTaskDelay(pdMS_TO_TICKS(1000));}
+        else if(e!=ESP_OK){init=false;vTaskDelay(pdMS_TO_TICKS(delay));if(delay<60000)delay=delay*2>60000?60000:delay*2;}
         else{delay=1000;vTaskDelay(pdMS_TO_TICKS(200));}
     }
 }
@@ -131,7 +140,7 @@ static void storage(void *arg){
         if(!dirty||now-last<30000000)continue;
         bool trigger=now-last>=300000000||s.counters[C_ENERGY].forward-saved[C_ENERGY]>=10000000||
             s.counters[C_ENERGY].reverse-rev[C_ENERGY]>=10000000||!s.analog.pgood;
-        if(trigger&&!s.storage_fault){
+        if(trigger&&!s.storage_fault&&!pl_ota_active()){
             esp_err_t e=pl_save_counters(&s);last=now;
             if(e==ESP_OK){for(unsigned i=0;i<C_COUNT;i++){saved[i]=s.counters[i].forward;rev[i]=s.counters[i].reverse;}}
             else{lock();pl.storage_fault=true;unlock();ESP_LOGE(TAG,"counter persistence: %s",esp_err_to_name(e));}
@@ -147,9 +156,10 @@ void app_main(void){
     pl.analog.module_temp=NAN;pl.analog.pcb_temp=NAN;pl.analog.rail=NAN;pl.analog.drain=NAN;
     pl.result=(pl_model_result_t){NAN,NAN,NAN,NAN,NAN};
     pl_load();
+    pl_service_init();
     if(!pl.storage_fault&&!pl.counter_discontinuity&&pl_save_counters(&pl)!=ESP_OK)pl.storage_fault=true;
     esp_err_t e=pl_measure_init();if(e!=ESP_OK)ESP_LOGE(TAG,"measurement init: %s",esp_err_to_name(e));
-    ESP_LOGI(TAG,"HW bring-up; boot=%lu reset=%d; UART 115200; OFF requires ARM; no Zigbee",(unsigned long)pl.boot_id,esp_reset_reason());
+    ESP_LOGI(TAG,"HW bring-up; boot=%lu reset=%d; UART 115200; OFF requires ARM; Zigbee",(unsigned long)pl.boot_id,esp_reset_reason());
     configASSERT(xTaskCreate(actuator,"actuator",4096,NULL,10,NULL)==pdPASS);
     configASSERT(xTaskCreate(electrical,"ina",4096,NULL,6,NULL)==pdPASS);
     configASSERT(xTaskCreate(thermal,"adc",4096,NULL,5,NULL)==pdPASS);
@@ -157,4 +167,15 @@ void app_main(void){
     configASSERT(xTaskCreate(model,"model",4096,NULL,5,NULL)==pdPASS);
     configASSERT(xTaskCreate(storage,"storage",6144,NULL,3,NULL)==pdPASS);
     configASSERT(xTaskCreate(pl_uart_task,"uart",8192,NULL,3,NULL)==pdPASS);
+    pl_zigbee_start();
+    /* An updated image must survive local startup, independent of optional POA
+       and coordinator availability. Do not mark valid on storage/setup failure. */
+    esp_ota_img_states_t state;
+    if(esp_ota_get_state_partition(esp_ota_get_running_partition(),&state)==ESP_OK&&state==ESP_OTA_IMG_PENDING_VERIFY){
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        pl_shared_t check;pl_copy(&check);
+        if(e==ESP_OK&&!check.storage_fault&&check.seq>0&&check.electrical.valid&&check.analog.pgood)
+            ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
+        else esp_ota_mark_app_invalid_rollback_and_reboot();
+    }
 }

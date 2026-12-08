@@ -155,8 +155,9 @@ esp_err_t poa_i2c_init(void) {
         .pull_up_en=GPIO_PULLUP_DISABLE, .pull_down_en=GPIO_PULLDOWN_DISABLE,
         .intr_type=GPIO_INTR_DISABLE
     };
-    esp_err_t e=gpio_config(&cfg);
-    if (e!=ESP_OK) return e;
+    static bool configured;
+    esp_err_t e=ESP_OK;
+    if(!configured){e=gpio_config(&cfg);if(e!=ESP_OK)return e;configured=true;}
     e=poa_i2c_recover();
     if (e!=ESP_OK) return e;
     uint16_t status=0;

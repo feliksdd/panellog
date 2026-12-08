@@ -8,6 +8,7 @@
 #include <stddef.h>
 static nvs_handle_t nvs;
 static bool ready;
+static SemaphoreHandle_t persist_lock;
 static const char *TAG="persist";
 typedef struct {
     uint32_t magic,seq,epoch;
@@ -45,10 +46,10 @@ static bool get(const char *key,void *p,size_t size){
 }
 static esp_err_t put(const char *key,const void *p,size_t size){
     if(!ready)return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(persist_lock,portMAX_DELAY);
     esp_err_t e=nvs_set_blob(nvs,key,p,size);if(e==ESP_OK)e=nvs_commit(nvs);
-    if(e!=ESP_OK)return e;
-    uint8_t check[size];if(!get(key,check,size)||memcmp(check,p,size))return ESP_ERR_INVALID_CRC;
-    return ESP_OK;
+    uint8_t check[size];if(e==ESP_OK&&(!get(key,check,size)||memcmp(check,p,size)))e=ESP_ERR_INVALID_CRC;
+    xSemaphoreGive(persist_lock);return e;
 }
 static bool valid_count(counter_record_t *r){
     if(r->magic!=0x504c0101||r->crc!=pl_crc32(r,offsetof(counter_record_t,crc)))return false;
@@ -56,6 +57,7 @@ static bool valid_count(counter_record_t *r){
     return true;
 }
 void pl_load(void){
+    persist_lock=xSemaphoreCreateMutex();configASSERT(persist_lock);
     pl_default_cal(&pl.cal);pl.model=(pl_model_config_t){.model={400,-.0033,1,-.0234375,0}};
     esp_err_t e=nvs_flash_init();
     if(e==ESP_OK)e=nvs_open("panellog",NVS_READWRITE,&nvs);

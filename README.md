@@ -38,4 +38,4 @@ Der Spannungsentwurf umfasst ein einzelnes Modul bis 60 V DC; die Versorgung sta
 | Pinbelegung und Softwareumfang | [Firmware](firmware/README.md) |
 | Vorhandene Gehäuse- und Bauteilmodelle | [3D-Modelle](hardware/3dmodels/README.md) |
 
-Schaltplan und PCB in [hardware/kicad](hardware/kicad/) definieren die Hardware. Die HW-Bring-up-Firmware v0.1.0 enthält den Messkern, lokale Zähler und Labor-Aktorik für UART-Inbetriebnahme. Zigbee-/BatteryFlex-Anbindung folgt in Phase 5/6.
+Schaltplan und PCB in [hardware/kicad](hardware/kicad/) definieren die Hardware. Die HW-Bring-up-Firmware v0.2.0 enthält den Messkern, lokale Zähler, Labor-Aktorik, Zigbee2MQTT und OTA. [Zigbee-/OTA-Inbetriebnahme](firmware/ZIGBEE.md); BatteryFlex-Anbindung und Hardwareabnahme folgen.

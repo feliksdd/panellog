@@ -66,3 +66,14 @@ esp_err_t pl_save_cal(const pl_cal_t *c);
 esp_err_t pl_save_model(const pl_model_config_t *m);
 esp_err_t pl_save_counters(const pl_shared_t *s);
 void pl_uart_task(void *arg);
+
+#include "cJSON.h"
+void pl_service_init(void);
+cJSON *pl_status_json(bool raw);
+cJSON *pl_config_json(bool model);
+esp_err_t pl_config_set(const char *json,bool model);
+esp_err_t pl_act_command(const char *line,bool local);
+void pl_zigbee_start(void);
+cJSON *pl_zigbee_status(void);
+esp_err_t pl_zigbee_command(const char *cmd);
+bool pl_ota_active(void);
