@@ -2,10 +2,25 @@
 import exposes from 'zigbee-herdsman-converters/lib/exposes';
 import {deviceAddCustomCluster} from 'zigbee-herdsman-converters/lib/modernExtend';
 import {Zcl} from 'zigbee-herdsman';
+import {logger} from 'zigbee-herdsman-converters/lib/logger';
 import {randomBytes} from 'node:crypto';
 const e=exposes.presets, ea=exposes.access;
 const fields = ["schema_version", "boot_id", "window_seq", "sample_end_ms", "uptime_s", "reset_reason", "calibration_revision", "model_revision", "counter_epoch", "voltage", "current", "power", "shunt_voltage", "ina_temperature", "module_temperature", "pcb_temperature", "pt1000_resistance", "pcb_ntc_resistance", "supply_voltage", "drain_voltage", "irradiance", "irradiance_raw", "reference_cell_temperature", "reference_ntc_resistance", "reference_current", "reference_voltage", "poa_supply_voltage", "poa_age_s", "module_temperature_age_s", "power_expected", "power_normalized_25c", "temperature_factor", "power_deviation", "performance_ratio", "measurement_valid", "model_valid", "pgood", "poa_present", "calibrated", "poa_calibrated", "temperature_curves_provisional", "storage_fault", "counter_discontinuity", "energy", "energy_reverse", "charge", "charge_reverse", "irradiation", "energy_expected", "energy_curtailed_estimated", "valid_seconds.energy", "valid_seconds.charge", "valid_seconds.irradiation", "valid_seconds.expected", "valid_seconds.curtailed", "gap_seconds.energy", "gap_seconds.charge", "gap_seconds.irradiation", "gap_seconds.expected", "gap_seconds.curtailed", "state", "shutdown_feedback", "shutdown_fault", "armed", "last_command_id", "lease_remaining_s", "quality_flags", "fault_flags", "raw.adc.0.counts", "raw.adc.0.mv", "raw.adc.1.counts", "raw.adc.1.mv", "raw.adc.2.counts", "raw.adc.2.mv", "raw.adc.3.counts", "raw.adc.3.mv", "raw.ina_vshunt", "raw.ina_vbus", "raw.ina_dietemp", "raw.ina_config", "raw.ina_adc_config", "raw.ina_shunt_cal", "raw.ina_manufacturer_id", "raw.ina_current", "raw.ina_power", "raw.ina_diag_alrt", "raw.poa_n01", "raw.poa_n2", "raw.poa_n3", "raw.ina_errors", "raw.poa_errors", "raw.poa_recoveries", "raw.free_heap", "raw.min_free_heap", "firmware_version"];
 const FRAME=56, CHUNK=40, MAXCFG=2048, CL='panelLog';
+const NS='zhc:panellog';
+const CLUSTER={name:CL,ID:0xfc10,attributes:{
+ snapshot:{name:'snapshot',ID:0,type:Zcl.DataType.OCTET_STR,read:true},
+ request:{name:'request',ID:1,type:Zcl.DataType.OCTET_STR,read:true,write:true},
+ response:{name:'response',ID:2,type:Zcl.DataType.OCTET_STR,read:true}
+},commands:{},commandsResponse:{}};
+// External definitions can be reloaded after the device's start event.
+// Refresh stale device-side metadata, not just the converter definition.
+function ensureCluster(device){
+ const previous=device.customClusters?.[CL];
+ if(previous===CLUSTER)return;
+ device.addCustomCluster(CL,CLUSTER);
+ logger.info(`PanelLog cluster v3 registered for ${device.ieeeAddr}; previous request=${JSON.stringify(previous?.attributes?.request??null)}`,NS);
+}
 const booleanKeys=new Set(['measurement_valid','model_valid','pgood','poa_present','calibrated','poa_calibrated','temperature_curves_provisional','storage_fault','counter_discontinuity','shutdown_fault','armed']);
 const feedback=['unknown','on_plausible','off_plausible','transition','mismatch'];
 const units={
@@ -76,6 +91,8 @@ async function request(entity,meta,op,text=''){
  busy.add(key);
  const txn=randomBytes(4).readUInt32LE();let timer;
  try{
+   ensureCluster(entity.getDevice());
+   logger.debug(`Request op=${op} txn=${txn} to ${key}`,NS);
    const promise=new Promise((resolve,reject)=>{
      pending.set(key,{txn,op,resolve,reject,parts:new Map()});
      timer=setTimeout(()=>reject(new Error('PanelLog response timeout; verify revision before retry')),25000);
@@ -90,12 +107,18 @@ async function request(entity,meta,op,text=''){
 }
 const fz={cluster:CL,type:['attributeReport','readResponse'],convert:(model,msg)=>{
  const key=msg.device.ieeeAddr;
+ ensureCluster(msg.device);
  // Herdsman versions may expose numeric keys or an unnamed custom attribute.
  const unnamed=raw(msg.data.undefined);
  const response=raw(msg.data.response??msg.data[2])??(unnamed&&unnamed[1]!==0?unnamed:null);
  const snapshot=raw(msg.data.snapshot??msg.data[0])??(unnamed&&unnamed[1]===0?unnamed:null);
  if(response)receiveResponse(key,response);
- if(msg.type==='attributeReport'&&snapshot)return decodeSnapshot(key,snapshot);
+ if(msg.type==='attributeReport'&&snapshot){
+   const out=decodeSnapshot(key,snapshot);
+   logger.debug(`Snapshot seq=${snapshot.readUInt32LE(8)} frame=${snapshot[2]+1}/${snapshot[3]} received=${out?snapshot[3]:telemetry.get(key)?.parts.size??0}`,NS);
+   if(out)logger.debug(`Complete snapshot seq=${out.zigbee_frame_seq} voltage=${out.voltage}`,NS);
+   return out;
+ }
 }};
 const tz={
  key:[...names,'zigbee_frame_seq','calibration_config','model_config','off_lease_s','disarm','ack_fault'],
@@ -136,10 +159,9 @@ const telemetryExposes=fields.map((k,i)=>{
 });
 export default {
  zigbeeModel:['PanelLog'],model:'PanelLog',vendor:'PanelLog',description:'PV module DC telemetry and leased disconnect',
- extend:[deviceAddCustomCluster(CL,{name:CL,ID:0xfc10,attributes:{
-   snapshot:{name:'snapshot',ID:0,type:Zcl.DataType.OCTET_STR},request:{name:'request',ID:1,type:Zcl.DataType.OCTET_STR,write:true},response:{name:'response',ID:2,type:Zcl.DataType.OCTET_STR}
- },commands:{},commandsResponse:{}})],
- fromZigbee:[fz],toZigbee:[tz],ota:true,
+ extend:[deviceAddCustomCluster(CL,CLUSTER)],
+ onEvent:async(event)=>{if(event.data?.device)ensureCluster(event.data.device);},
+ fromZigbee:[fz,{...fz,cluster:String(CLUSTER.ID)}],toZigbee:[tz],ota:true,
  exposes:[...telemetryExposes,
    e.numeric('zigbee_frame_seq',ea.STATE).withCategory('diagnostic'),
    e.text('calibration_config',ea.ALL).withCategory('config'),e.text('model_config',ea.ALL).withCategory('config'),
