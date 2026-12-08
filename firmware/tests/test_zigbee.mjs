@@ -33,7 +33,7 @@ console.log('Zigbee converter: snapshot assembly, duplicates, gaps, reordering, 
 const {default: definition}=await import('../zigbee2mqtt/panellog.mjs');
 const {Zcl}=await import('zigbee-herdsman');
 const clusters={};
-for(const add of definition.extend[0].configure)await add({addCustomCluster:(name,cluster)=>{clusters[name]={name,...cluster};}});
+for(const add of definition.extend[0].configure)await add({addCustomCluster:(name,cluster)=>{clusters[name]=cluster;}});
 const cl=Zcl.Utils.getCluster(0xfc10,undefined,clusters);
 for(const [id,name] of ['snapshot','request','response'].entries())
  assert.equal(Zcl.Utils.getClusterAttribute(cl,id).name,name);
@@ -42,10 +42,40 @@ assert.notEqual(Zcl.Utils.getClusterAttribute(cl,0).write,true);
 assert.notEqual(Zcl.Utils.getClusterAttribute(cl,2).write,true);
 const convert=definition.fromZigbee[0].convert;
 for(const attr of ['snapshot','0','undefined']){
- const dev={ieeeAddr:'test-'+attr};
+ const dev={ieeeAddr:'test-'+attr,customClusters:{},addCustomCluster(name,cluster){this.customClusters[name]=cluster;}};
  let out;
  for(const b of frames(99,6))out=convert(null,{device:dev,type:'attributeReport',data:{[attr]:{type:'Buffer',data:[...b]}}});
  assert.equal(out.voltage,23.34375);
  assert.equal(out.zigbee_frame_seq,6);
 }
 console.log('Herdsman attribute names and actual converter reports: named, numeric, undefined OK');
+
+// A device can retain a generated/old cluster after converter hot reload.
+// Exercise the actual convertGet with Herdsman's real write validator.
+const stale={name:'panelLog',ID:0xfc10,attributes:{request:{ID:1,type:Zcl.DataType.OCTET_STR}},commands:{},commandsResponse:{}};
+const dev={ieeeAddr:'stale-device',customClusters:{panelLog:stale},addCustomCluster(name,cluster){this.customClusters[name]=cluster;}};
+assert.throws(()=>Zcl.Utils.processAttributeWrite(stale.attributes.request,Buffer.alloc(56)),/NOT_AUTHORIZED.*undefined \(1\) is not writable/);
+const endpoint={getDevice:()=>dev,write:async(name,attrs)=>{
+ const cluster=Zcl.Utils.getCluster(name,undefined,dev.customClusters);
+ const attr=Zcl.Utils.getClusterAttribute(cluster,'request');
+ assert.equal(attr.name,'request');
+ assert.equal(attr.write,true);
+ const b=Zcl.Utils.processAttributeWrite(attr,attrs.request);
+ assert.equal(b[1],6);
+ const reply=encodeRequest(6,b.readUInt32LE(4),JSON.stringify({result:'ESP_OK'}))[0];
+ convert(null,{device:dev,type:'attributeReport',data:{response:reply}});
+}};
+await definition.toZigbee[0].convertGet(endpoint,'voltage',{device:dev});
+assert.notEqual(dev.customClusters.panelLog,stale);
+const {addExternalDefinition,findByDevice}=await import('zigbee-herdsman-converters');
+addExternalDefinition({...definition,externalConverterName:'panellog.mjs'});
+const announced={...dev,ieeeAddr:'announced',type:'Router',modelID:'PanelLog',customClusters:{panelLog:stale}};
+const resolved=await findByDevice(announced);
+await resolved.onEvent({type:'deviceAnnounce',data:{device:announced}});
+assert.equal(announced.customClusters.panelLog.attributes.request.write,true);
+const numeric=resolved.fromZigbee.find(c=>c.cluster==='64528');
+assert.ok(numeric);
+let out;
+for(const b of frames(99,7))out=numeric.convert(null,{device:announced,type:'attributeReport',data:{0:b}});
+assert.equal(out.voltage,23.34375);
+console.log('Stale cluster replacement and read request/response via real Herdsman write validation OK');
