@@ -27,3 +27,22 @@ assert.equal(tx.length,1);assert.equal(tx[0].readUInt32LE(8),0xcbf43926);assert.
 const chunks=encodeRequest(4,1,'X'.repeat(81));assert.equal(chunks.length,3);assert.equal(chunks[2][16],88);
 assert.throws(()=>encodeRequest(3,1,'a'.repeat(2049)));
 console.log('Zigbee converter: snapshot assembly, duplicates, gaps, reordering, NaN and request CRC OK');
+
+// Regression: Zigbee-Herdsman >=10 does not infer a custom attribute name
+// from the map key. Also accept legacy numeric and unnamed reports.
+const {default: definition}=await import('../zigbee2mqtt/panellog.mjs');
+const {Zcl}=await import('zigbee-herdsman');
+const clusters={};
+for(const add of definition.extend[0].configure)await add({addCustomCluster:(name,cluster)=>{clusters[name]={name,...cluster};}});
+const cl=Zcl.Utils.getCluster(0xfc10,undefined,clusters);
+for(const [id,name] of ['snapshot','request','response'].entries())
+ assert.equal(Zcl.Utils.getClusterAttribute(cl,id).name,name);
+const convert=definition.fromZigbee[0].convert;
+for(const attr of ['snapshot','0','undefined']){
+ const dev={ieeeAddr:'test-'+attr};
+ let out;
+ for(const b of frames(99,6))out=convert(null,{device:dev,type:'attributeReport',data:{[attr]:{type:'Buffer',data:[...b]}}});
+ assert.equal(out.voltage,23.34375);
+ assert.equal(out.zigbee_frame_seq,6);
+}
+console.log('Herdsman attribute names and actual converter reports: named, numeric, undefined OK');

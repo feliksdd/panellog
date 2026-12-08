@@ -90,8 +90,12 @@ async function request(entity,meta,op,text=''){
 }
 const fz={cluster:CL,type:['attributeReport','readResponse'],convert:(model,msg)=>{
  const key=msg.device.ieeeAddr;
- if(msg.data.response!==undefined){const b=raw(msg.data.response);if(b)receiveResponse(key,b);}
- if(msg.type==='attributeReport'&&msg.data.snapshot!==undefined)return decodeSnapshot(key,raw(msg.data.snapshot));
+ // Herdsman versions may expose numeric keys or an unnamed custom attribute.
+ const unnamed=raw(msg.data.undefined);
+ const response=raw(msg.data.response??msg.data[2])??(unnamed&&unnamed[1]!==0?unnamed:null);
+ const snapshot=raw(msg.data.snapshot??msg.data[0])??(unnamed&&unnamed[1]===0?unnamed:null);
+ if(response)receiveResponse(key,response);
+ if(msg.type==='attributeReport'&&snapshot)return decodeSnapshot(key,snapshot);
 }};
 const tz={
  key:[...names,'zigbee_frame_seq','calibration_config','model_config','off_lease_s','disarm','ack_fault'],
@@ -133,7 +137,7 @@ const telemetryExposes=fields.map((k,i)=>{
 export default {
  zigbeeModel:['PanelLog'],model:'PanelLog',vendor:'PanelLog',description:'PV module DC telemetry and leased disconnect',
  extend:[deviceAddCustomCluster(CL,{ID:0xfc10,attributes:{
-   snapshot:{ID:0,type:Zcl.DataType.OCTET_STR},request:{ID:1,type:Zcl.DataType.OCTET_STR},response:{ID:2,type:Zcl.DataType.OCTET_STR}
+   snapshot:{name:'snapshot',ID:0,type:Zcl.DataType.OCTET_STR},request:{name:'request',ID:1,type:Zcl.DataType.OCTET_STR},response:{name:'response',ID:2,type:Zcl.DataType.OCTET_STR}
  },commands:{},commandsResponse:{}})],
  fromZigbee:[fz],toZigbee:[tz],ota:true,
  exposes:[...telemetryExposes,
