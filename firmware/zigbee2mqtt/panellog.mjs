@@ -137,7 +137,7 @@ const telemetryExposes=fields.map((k,i)=>{
 export default {
  zigbeeModel:['PanelLog'],model:'PanelLog',vendor:'PanelLog',description:'PV module DC telemetry and leased disconnect',
  extend:[deviceAddCustomCluster(CL,{ID:0xfc10,attributes:{
-   snapshot:{name:'snapshot',ID:0,type:Zcl.DataType.OCTET_STR},request:{name:'request',ID:1,type:Zcl.DataType.OCTET_STR},response:{name:'response',ID:2,type:Zcl.DataType.OCTET_STR}
+   snapshot:{name:'snapshot',ID:0,type:Zcl.DataType.OCTET_STR},request:{name:'request',ID:1,type:Zcl.DataType.OCTET_STR,write:true},response:{name:'response',ID:2,type:Zcl.DataType.OCTET_STR}
  },commands:{},commandsResponse:{}})],
  fromZigbee:[fz],toZigbee:[tz],ota:true,
  exposes:[...telemetryExposes,
